@@ -1,3 +1,4 @@
+import '../reporting.js'
 import { createApp } from 'vue'
 
 import App from './App.vue'

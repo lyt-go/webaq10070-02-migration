@@ -1,3 +1,4 @@
+import './reporting.js';
 import { renderBulletin } from './bulletin.js';
 const draft = document.querySelector('#draft');
 const article = document.querySelector('#published');

@@ -1,4 +1,8 @@
 /backend/runtime/
+# ===== 内部排障资料（绝不进公开仓库/公开包） =====
+internal-debug-store/
+frontend/debug-packages/
+web-root/
 # ===== 依赖目录 =====
 node_modules/
 **/node_modules/

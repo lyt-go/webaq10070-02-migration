@@ -16,7 +16,13 @@
 │   ├── src/domain/           每个模块独立数据计算与状态逻辑
 │   ├── src/api/local-service.ts   本地数据服务：列表、筛选、动作流转、导出
 │   ├── src/data/             模块元数据 / 示例数据 / localStorage 持久化
+│   ├── reporting.js          浏览器故障报告（随公开包发布，不含内部资料）
+│   ├── scripts/build-release.mjs  公开包 + 内部排障包分开打包
+│   ├── scripts/publish.mjs / rollback.mjs  上线与回滚
+│   ├── scripts/debug-store.mjs    排障资料交付、重试与定位
 │   └── vite.config.ts        dev server 配置（open: false，无 /api 代理）
+├── web-root/                 本地上线目录（releases/<版本> + current 软链，运行时生成）
+├── internal-debug-store/     内部排障资料库（运行时生成，已忽略）
 ├── .gitignore
 └── docker-compose.yml
 ```
@@ -37,6 +43,59 @@ npm run dev
 cd frontend
 npm run build
 ```
+
+## 生产发布：公开包与内部排障包分开交付
+
+`npm run build` 运行 `frontend/scripts/build-release.mjs`，一次产出两份互不混用的东西：
+
+| 产物 | 位置 | 内容 | 交付对象 |
+| --- | --- | --- | --- |
+| 公开包 | `frontend/dist/` | 两个入口与运行所需 JS/CSS，**不含任何映射文件或 `sourceMappingURL`** | 公网静态服务器 |
+| 内部排障包 | `frontend/debug-packages/<发布版本>/` | `manifest.json`、`maps/`、`sources/`、`release.txt` | 内部排障资料库 |
+
+发布版本号由参与构建的源文件内容决定（`scripts/release-id.mjs`），相同源码重复构建得到同一
+版本号；`APP_RELEASE` 可显式指定。页面 `<head>` 中的 `app-release` 即该版本号，浏览器报障时
+一并上报。
+
+内部排障包与公开包分别构建，但会逐字节校验运行文件一致，因此映射里的行号就是线上文件的行号。
+公开包的 `vite.config.ts` 已固定 `sourcemap: false`；打包脚本还会再做一次兜底清理（删除 `*.map`、
+抹掉 `sourceMappingURL`），所以即使有人手动改了配置并直接发布构建目录，访客请求 `*.map`
+也只会得到 404。
+
+### 上线与回滚
+
+```bash
+cd frontend
+npm run build                     # 生成 dist/ 与 debug-packages/<版本>/
+node scripts/publish.mjs          # 公开包原子切换到 ../web-root，再尝试交付排障包
+node scripts/rollback.mjs         # 切回上一个发布版本（只动公开站点）
+```
+
+`publish.mjs` 先上线网站，再交付排障资料。内部接收端不可写时只把排障包**整包**复制进
+`debug-packages/pending/<版本>/`，网站照常上线；接收端恢复后执行 `npm run debug:retry` 即可，
+重试沿用包内原有的发布版本，与发布机后来打包的版本无关。
+
+回滚只切换线上公开包。资料库按版本隔离保存，新旧报告各自按自己的发布版本查询。
+
+### 值班定位
+
+报告里应当有入口、发布版本、脚本地址与行列号。查询方式：
+
+```bash
+npm run debug:lookup -- --release <版本> --entry /desk.html \
+  --script /assets/desk-xxxx.js --line 1 --column 300
+```
+
+输出 `源文件:行:列`。以下情况明确返回“无法定位”（退出码 3）：
+
+- 该发布版本的排障资料尚未交付；
+- 脚本不在该版本的映射清单里（报告与资料对不上）；
+- 生成位置没有对应的源码行（例如落在依赖代码里）。
+
+也可以先 `node scripts/debug-store.mjs ingest --file report.json` 接收报告，再
+`npm run debug:lookup -- --report <报告ID>`。资料库默认在 `../internal-debug-store/`，
+可用 `DEBUG_STORE` 或 `--store` 覆盖；浏览器上报地址用页面 `<meta name="error-report-endpoint">`
+配置，未配置时报告只留在浏览器本地队列。
 
 ## 业务模块
 
